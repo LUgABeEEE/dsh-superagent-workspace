@@ -1,0 +1,188 @@
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -961,6 +961,16 @@
+ 		* sessions follow the archived filter, while their accounting slots remain
+ 		* either way so unarchiving restores position.
+ 		*/
++		/** A superagent Executor workspace lives under .dsh/state/superagent[-<profile>]/work/. */
++		function isSubagentCwd(cwd) {
++			return typeof cwd === "string" && /\/\.dsh\/state\/superagent(?:-[^/]+)?\/work(?:\/|$)/.test(cwd);
++		}
++		function subagentVisible(cwd, filter) {
++			const is = isSubagentCwd(cwd);
++			if (filter === "only") return is;
++			if (filter === "show") return true;
++			return !is;
++		}
+ 		function sessionVisible(session, current, archived, archivedFilter) {
+ 			if (session.origin === "subagent") return false;
+ 			if (session.blank && session.id !== current) return false;
+@@ -1024,11 +1034,12 @@
+ 		* Workspace trail in the browser-local Ungrouped order, which falls back to
+ 		* recency before that order is initialized.
+ 		*/
+-		function groupByWorkspace(list, workspaces, archived, archivedFilter, ungroupedOrder) {
++		function groupByWorkspace(list, workspaces, archived, archivedFilter, subagentFilter, ungroupedOrder) {
+ 			const current = mainSessionId(list);
+ 			const groups = [];
+ 			const accounted = /* @__PURE__ */ new Set();
+ 			for (const workspace of workspaces) {
++				if (!subagentVisible(workspace.path, subagentFilter)) continue;
+ 				const members = [];
+ 				for (const id of workspace.sessionIds) {
+ 					const summary = list.byId[id];
+@@ -1095,7 +1106,7 @@
+ 			const current = mainSessionId(list);
+ 			const currentGroup = current === void 0 ? void 0 : owningGroupKey(workspaces, current);
+ 			const groups = [];
+-			for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
++			for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, rowState.subagentFilter, view.ungroupedOrder)) {
+ 				const expanded = expandedGroups.has(g.key);
+ 				groups.push({
+ 					key: g.key,
+@@ -1149,7 +1160,7 @@
+ 			const current = mainSessionId(list);
+ 			return sectionMembers(sessionIds.flatMap((id) => {
+ 				const session = list.byId[id];
+-				return session !== void 0 && sessionVisible(session, current, archived, rowState.archivedFilter) ? [session] : [];
++				return session !== void 0 && sessionVisible(session, current, archived, rowState.archivedFilter) && subagentVisible(session.cwd, rowState.subagentFilter) ? [session] : [];
+ 			}), pinned, archived).map((session) => sessionNode(session, list, statuses, pinned, archived));
+ 		}
+ 		/**
+@@ -1269,7 +1280,8 @@
+ 					orderBy: "updated",
+ 					groupExpansion: {},
+ 					sessionOrderByAccount: {},
+-					archivedFilter: "default"
++					archivedFilter: "default",
++					subagentFilter: "default"
+ 				}),
+ 				persist: "dsh.workspace.view.v5",
+ 				actions: {
+@@ -1309,6 +1321,9 @@
+ 					},
+ 					setArchivedFilter: (d, filter) => {
+ 						d.archivedFilter = filter;
++					},
++					setSubagentFilter: (d, filter) => {
++						d.subagentFilter = filter;
+ 					}
+ 				}
+ 			});
+@@ -2875,7 +2890,7 @@
+ 			}, [active]);
+ 		}
+ 		/** Grouping, ordering, and archived-filter menu; own open state so it resets with the wide chrome. */
+-		function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrderPick, onArchivedFilterPick, t }) {
++		function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, subagentFilter, onGroupPick, onOrderPick, onArchivedFilterPick, onSubagentFilterPick, t }) {
+ 			const [open, setOpen] = (0, react.useState)(false);
+ 			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
+ 				open,
+@@ -2945,6 +2960,27 @@
+ 						id: "only-archived",
+ 						label: t("viewOptions.onlyArchived"),
+ 						icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveCheckOutlineRegular, {})
++					},
++					{
++						type: "separator",
++						id: "subagent-filter-separator"
++					},
++					{
++						type: "label",
++						id: "filter-subagent",
++						text: t("filterBy.subagent")
++					},
++					{
++						id: "hide-subagents",
++						label: t("viewOptions.hideSubagents")
++					},
++					{
++						id: "show-subagents",
++						label: t("viewOptions.showSubagents")
++					},
++					{
++						id: "only-subagents",
++						label: t("viewOptions.onlySubagents")
+ 					}
+ 				],
+ 				selectedIds: [
+@@ -2954,7 +2990,12 @@
+ 						default: "hide-archived",
+ 						show: "show-archived",
+ 						only: "only-archived"
+-					}[archivedFilter]
++					}[archivedFilter],
++					{
++						default: "hide-subagents",
++						show: "show-subagents",
++						only: "only-subagents"
++					}[subagentFilter]
+ 				],
+ 				onSelect: (id) => {
+ 					if (id === "workspace" || id === "workspace-tree" || id === "flat") onGroupPick(id);
+@@ -2962,6 +3003,9 @@
+ 					else if (id === "hide-archived") onArchivedFilterPick("default");
+ 					else if (id === "show-archived") onArchivedFilterPick("show");
+ 					else if (id === "only-archived") onArchivedFilterPick("only");
++					else if (id === "hide-subagents") onSubagentFilterPick("default");
++					else if (id === "show-subagents") onSubagentFilterPick("show");
++					else if (id === "only-subagents") onSubagentFilterPick("only");
+ 					setOpen(false);
+ 				},
+ 				align: "end",
+@@ -3528,6 +3572,7 @@
+ 			const groupBy = useStore((s) => s.groupBy);
+ 			const orderBy = useStore((s) => s.orderBy);
+ 			const archivedFilter = useStore((s) => s.archivedFilter ?? "default");
++			const subagentFilter = useStore((s) => s.subagentFilter ?? "default");
+ 			const groupExpansion = useStore((s) => s.groupExpansion);
+ 			const sessionOrderByAccount = useStore((s) => s.sessionOrderByAccount);
+ 			const guardedOpen = (sessionId) => {
+@@ -3553,8 +3598,9 @@
+ 			}), [archivedSessionIds, pinnedSessionIds]);
+ 			const rowState = (0, react.useMemo)(() => ({
+ 				...orderState,
+-				archivedFilter
+-			}), [orderState, archivedFilter]);
++				archivedFilter,
++				subagentFilter
++			}), [orderState, archivedFilter, subagentFilter]);
+ 			const flatMemberIds = (0, react.useMemo)(() => sessionMemberIds(list), [list]);
+ 			const orderedWorkspaces = (0, react.useMemo)(() => workspaces.map((workspace) => {
+ 				const memberIds = workspace.sessionIds;
+@@ -3899,11 +3945,13 @@
+ 									groupBy,
+ 									orderBy,
+ 									archivedFilter,
++									subagentFilter,
+ 									onGroupPick: actions.setGroupBy,
+ 									onOrderPick: (mode) => {
+ 										actions.setOrderBy(mode, activeSessionOrders);
+ 									},
+ 									onArchivedFilterPick: actions.setArchivedFilter,
++									onSubagentFilterPick: actions.setSubagentFilter,
+ 									t
+ 								}), directoryFlowAvailable && (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+ 									label: t("workspace.add"),
+@@ -4771,6 +4819,10 @@
+ 			"orderBy.updated": "最近更新",
+ 			"filterBy.label": "筛选会话",
+ 			"viewOptions.hideArchived": "隐藏已归档",
++			"viewOptions.hideSubagents": "隐藏子代理",
++			"viewOptions.showSubagents": "全部对话（显示子代理）",
++			"viewOptions.onlySubagents": "仅显示子代理",
++			"filterBy.subagent": "筛选子代理",
+ 			"viewOptions.showArchived": "全部对话（显示已归档）",
+ 			"viewOptions.onlyArchived": "仅显示已归档",
+ 			"sessions.expand": "展开其余 {n} 个会话",
+@@ -4893,6 +4945,10 @@
+ 			"orderBy.updated": "Last updated",
+ 			"filterBy.label": "Filter sessions",
+ 			"viewOptions.hideArchived": "Hide archived",
++			"viewOptions.hideSubagents": "Hide subagents",
++			"viewOptions.showSubagents": "All sessions (show subagents)",
++			"viewOptions.onlySubagents": "Only subagents",
++			"filterBy.subagent": "Filter subagents",
+ 			"viewOptions.showArchived": "All conversations (show archived)",
+ 			"viewOptions.onlyArchived": "Archived only",
+ 			"sessions.expand": "Show {n} more sessions",
