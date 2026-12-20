@@ -1,5 +1,7 @@
 # DSH Superagent Workspace
 
+[![declauded](https://raw.githubusercontent.com/delip/declauded/main/declauded.svg)](https://github.com/delip/declauded)
+
 Workspace and sidebar optimizations for DSH deployments that run the
 Superagent executor (`dsh-superagent`).
 
