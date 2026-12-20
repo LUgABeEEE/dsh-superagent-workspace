@@ -56,4 +56,4 @@ The scripts back up `lib/client.js` next to the target before patching.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT + NO CLAUDE License (MITNC-1.0). See [LICENSE](LICENSE).
